@@ -1,8 +1,6 @@
 :root {
   --rail-width: 180px;
   --radius: 6px;
-  /* The corner VS Code rounds the webview to; see #app::before. */
-  --frame-radius: var(--vscode-cornerRadius-large, 8px);
   --ok: var(--vscode-charts-green, #89d185);
   --warn: var(--vscode-charts-yellow, #cca700);
   --bad: var(--vscode-charts-red, #f14c4c);
@@ -46,32 +44,6 @@ body {
   height: 100vh;
   overflow: hidden;
   border-top: 1px solid var(--border);
-}
-
-/*
- * VS Code's floating panels round the webview's corners, which clips the
- * straight top border short of each corner and leaves a gap where its own
- * side border should meet it. This draws the curve the top edge turns
- * through, over everything else in the window, so the two join up.
- *
- * VS Code's side line runs straight up outside the rounded clip, so the
- * curve's lower half would run alongside it and read as one doubled line.
- * The clip-path cuts that half off; shortening the box instead would make the
- * browser scale the radius down to fit.
- */
-#app::before {
-  content: "";
-  position: absolute;
-  top: -1px;
-  left: 0;
-  right: 0;
-  height: calc(var(--frame-radius) + 1px);
-  border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: var(--frame-radius) var(--frame-radius) 0 0;
-  clip-path: inset(0 0 calc(var(--frame-radius) / 2) 0);
-  pointer-events: none;
-  z-index: 50;
 }
 
 /*
