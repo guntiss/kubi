@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'child_process';
+import { execFile, ExecFileException, spawn } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -28,6 +28,25 @@ export function isCancelled(err: unknown): boolean {
 
 function binary(): string {
   return vscode.workspace.getConfiguration('kubi').get<string>('kubectlPath') || 'kubectl';
+}
+
+/**
+ * The most stdout a kubectl run may print before Node kills it. A busy
+ * cluster's `get pods --all-namespaces -o json` alone passes 32 MiB, so this
+ * sits well above any list while staying under V8's ~512 MB string limit,
+ * which the buffered output must still fit into as one string.
+ */
+const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
+
+/**
+ * What a failed run reports. Node's own "stdout maxBuffer length exceeded"
+ * says nothing about which limit or why, so that one is spelled out.
+ */
+function failureDetail(err: ExecFileException, stderr: string): string {
+  if (err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+    return `output is larger than ${MAX_OUTPUT_BYTES / 1024 / 1024} MiB; pick a namespace to list less at once`;
+  }
+  return (stderr || err.message).trim();
 }
 
 /**
@@ -86,7 +105,7 @@ export function run(
     execFile(
       binary(),
       full,
-      { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, signal },
+      { timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, signal },
       (err, stdout, stderr) => {
         if (err) {
           // An abort surfaces as a killed process, which is indistinguishable
@@ -95,7 +114,7 @@ export function run(
             reject(new KubectlCancelled());
             return;
           }
-          const detail = (stderr || err.message).trim();
+          const detail = failureDetail(err, stderr);
           reject(new KubectlError(`kubectl ${args[0] ?? ''} failed: ${firstLine(detail)}`, detail));
           return;
         }
@@ -570,10 +589,10 @@ export async function neatYaml(resource: string, name: string, context: string, 
 function runWithStdin(args: string[], input: string, timeoutMs = 30000): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(
-      binary(), args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 },
+      binary(), args, { timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES },
       (err, stdout, stderr) => {
         if (err) {
-          const detail = (stderr || err.message).trim();
+          const detail = failureDetail(err, stderr);
           reject(new KubectlError(`kubectl ${args[0] ?? ''} failed: ${firstLine(detail)}`, detail));
           return;
         }
@@ -780,7 +799,7 @@ export function edit(resource: string, name: string, context: string, namespace?
       args,
       {
         timeout: 0,
-        maxBuffer: 32 * 1024 * 1024,
+        maxBuffer: MAX_OUTPUT_BYTES,
         env: {
           ...process.env,
           KUBE_EDITOR: editor,
@@ -790,7 +809,7 @@ export function edit(resource: string, name: string, context: string, namespace?
       },
       (err, stdout, stderr) => {
         if (err) {
-          const detail = (stderr || err.message).trim();
+          const detail = failureDetail(err, stderr);
           reject(new KubectlError(`kubectl edit failed: ${firstLine(detail)}`, detail));
           return;
         }
